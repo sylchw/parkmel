@@ -339,10 +339,10 @@ try {
     await popupPage.route("**/api/map/preview?*",route=>route.fulfill({json:{sections:[],stay:{arrival:"2026-10-09T00:00:00Z",departure:"2026-10-09T00:15:00Z"},loadedAt:"2026-10-09T00:00:00Z"}}));
     await popupPage.route("**/api/drafts",route=>route.fulfill({json:{drafts:[]}}));
     await popupPage.route("**/api/map/sections?*",route=>{const params=new URL(route.request().url()).searchParams;viewportWidths.push(Number(params.get("east"))-Number(params.get("west")));return route.fulfill({json:{sections:recordedRoad?[recorded]:[]}});});
-    await popupPage.route("**/carnegie-sections.json",route=>route.fulfill({json:{type:"FeatureCollection",features:[{type:"Feature",id:"fixture-road",properties:{name:"Invented grey street"},geometry:{type:"LineString",coordinates:[[145.05914649,-37.8869646],[145.05914649,-37.8859646]]}}]}}));
+    await popupPage.route("**/carnegie-sections.json",route=>route.fulfill({json:{type:"FeatureCollection",features:[{type:"Feature",id:"fixture-road",properties:{sectionId:"fixture-road",side:"right",name:"Invented grey street"},geometry:{type:"LineString",coordinates:[[145.05914649,-37.8869646],[145.05914649,-37.8859646]]}}]}}));
     await popupPage.route("https://tile.openstreetmap.org/**",async route=>route.fulfill({contentType:"image/png",body:await readFile("tests/browser/fixtures/tile.png")}));
-    await popupPage.route("**/coverage/glen-waverley.json",route=>route.fulfill({json:{type:"FeatureCollection",features:[{type:"Feature",id:"expanded-fixture-road",properties:{name:"Invented expanded street"},geometry:{type:"LineString",coordinates:[[145.164,-37.8812],[145.164,-37.8802]]}}]}}));
-    async function openStreet(expected=recordedRoad?"Invented test street":"Invented grey street"){
+    await popupPage.route("**/coverage/glen-waverley.json",route=>route.fulfill({json:{type:"FeatureCollection",features:[{type:"Feature",id:"expanded-fixture-road",properties:{sectionId:"expanded-fixture-road",side:"right",name:"Invented expanded street"},geometry:{type:"LineString",coordinates:[[145.164,-37.8812],[145.164,-37.8802]]}}]}}));
+    async function openStreet(expected=recordedRoad?"Invented test street":"Invented grey street · right side"){
      const canvas=popupPage.locator(".maplibregl-canvas");await canvas.waitFor();
      for(let attempt=0;attempt<30;attempt++){
       const box=await canvas.boundingBox(),sideDistance=attempt%2===0?6:Math.min(96,6+Math.ceil(attempt/2)*4);
@@ -380,7 +380,7 @@ try {
     await popupPage.locator(".map-toolbar > summary").click();
     await openStreet();
     const popup=popupPage.getByRole("region",{name:"Street parking information",exact:true});
-    assert.equal(await popup.getByRole("heading").innerText(),"Invented grey street");
+    assert.equal(await popup.getByRole("heading").innerText(),"Invented grey street · right side");
     const signIn=popup.getByRole("link",{name:"Sign in to contribute parking details",exact:true});
     assert.ok((await signIn.getAttribute("href")).startsWith("/sign-in?next="));
     const streetView=popup.getByRole("link",{name:/Google Maps Street View/});
@@ -400,7 +400,8 @@ try {
     await popupPage.locator(".map-toolbar > summary").click();
     await popupPage.getByLabel("Suburb",{exact:true}).selectOption("glen-waverley");
     await popupPage.locator(".map-toolbar > summary").click();
-    await openStreet("Invented expanded street");
+    await openStreet("Invented expanded street · right side");
+    await popupPage.keyboard.press("Escape");
     assert.equal(await retainedCanvas.evaluate(canvas=>canvas.isConnected),true,"New suburb overlay must render on the retained canvas");
     const dismissNotice=popupPage.getByRole("button",{name:/Dismiss (zoom|pan) notification/});
     while(await dismissNotice.count())await dismissNotice.first().click();

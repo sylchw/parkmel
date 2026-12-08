@@ -15,7 +15,7 @@ export default function StreetPopupContent({info,guest,onContribute,onDetails}:{
   {info.unknown?<><p>Help add this street’s parking rules.</p>
    {guest?<a className="street-popup-action" href={signIn}>Sign in to contribute parking details</a>:<a className="street-popup-action" href="#annotations" onClick={onContribute}>Contribute parking details</a>}
    <p><a href={streetView} target="_blank" rel="noopener noreferrer">View parking street signs in Google Maps Street View ↗</a></p>
-   <p className="street-popup-note">Check the image date; signs may have changed or may not be visible.</p>
+   <p className="street-popup-note">Street View may open on a nearby road. Check the location, image date and signs before contributing.</p>
   </>:<><p>{info.ruleLabel}</p>{onDetails&&<button type="button" onClick={onDetails}>View section details</button>}</>}
  </section>;
 }

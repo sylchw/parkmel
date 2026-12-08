@@ -14,6 +14,7 @@ import {mapConfiguration} from "../../lib/map/config";
 import type {MapConfiguration} from "../../lib/map/config";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./map.css";
+import {nearestStreetHit} from "../../lib/map/map-hit";
 export interface MapSection {
  id:string;parentId?:string; side:"left"|"right"; category:ParkingCategory;payment?:"free"|"paid"|"unknown";stayExceeded?:boolean;
  signedRules?:import("../../lib/map/signed-rule-summary").SignedRuleSummary[]; confidence:1|2|3|4|5; label:string; ruleLabel?:string; coordinates:[number,number][];
@@ -45,6 +46,8 @@ export default function StreetMap({refreshing=false,zoomedOut=false,sections=SYN
  const [panNotice,setPanNotice]=useState(false);
  const centreRef=useRef(center);centreRef.current=center;
  const [popupView,setPopupView]=useState<{container:HTMLElement;info:StreetPopupInfo}|null>(null);
+ const contextById=useMemo(()=>new Map((contextStreetData?.features??[]).map(feature=>[feature.id,feature])),[contextStreetData]);
+ const contextRef=useRef(contextById);contextRef.current=contextById;
  const sectionRef=useRef(sections),popupRef=useRef<Popup|null>(null),popupInfo=useRef<StreetPopupInfo|null>(null);
  useEffect(()=>{sectionRef.current=sections;const info=popupInfo.current;if(info?.sectionId&&!info.unknown&&!sections.some(section=>(section.parentId??section.id)===info.sectionId&&(section.ruleLabel??PARKING_LABELS[section.category])===info.ruleLabel&&JSON.stringify(section.signedRules)===JSON.stringify(info.signedRules)))popupRef.current?.remove();},[sections]);
  const data=useMemo(()=>sectionOverlay(sections),[sections]),latest=useRef(data);
@@ -77,14 +80,29 @@ export default function StreetMap({refreshing=false,zoomedOut=false,sections=SYN
    const layers=["parking-stay-exceeded","parking-sections","parking-payment","unrecorded-streets"].filter(layer=>instance.getLayer(layer));
    if(!layers.length)return null;
    const features=instance.queryRenderedFeatures(event.point,{layers});
-   const sectionFeature=features.find(feature=>feature.properties?.sectionId);
-   const longitude=event.lngLat.lng,latitude=event.lngLat.lat;
-   if(sectionFeature){
-    const section=sectionRef.current.find(item=>item.id===sectionFeature.properties.sectionId);
-    if(section)return {key:`section:${section.id}`,sectionId:section.parentId??section.id,streetName:section.label,signedRules:section.signedRules,ruleLabel:section.ruleLabel??PARKING_LABELS[section.category],unknown:section.category==="unknown",longitude,latitude};
-   }
-   const road=features.find(feature=>feature.layer.id==="unrecorded-streets");
-   return road?{key:`road:${road.id}`,sectionId:typeof road.properties?.sectionId==="string"?road.properties.sectionId:undefined,streetName:typeof road.properties?.name==="string"?`${road.properties.name}${road.properties.side?` · ${road.properties.side} side`:""}`:"Unnamed road",ruleLabel:"Unknown",unknown:true,longitude,latitude,boundaryLabel:road.properties?.startDescription&&road.properties?.endDescription?`${road.properties.startDescription} → ${road.properties.endDescription}`:undefined}:null;
+   // Rendered lines can overlap at junctions. Resolve the nearest painted side,
+   // then use its full registered geometry rather than the raw pointer location.
+   const candidates=features.flatMap(feature=>{
+    const id=feature.properties?.sectionId;
+    if(typeof id!=="string")return [];
+    const section=sectionRef.current.find(item=>item.id===id);
+    const road=contextRef.current.get(id);
+    const coordinates=section?.coordinates??road?.geometry.coordinates;
+    const side=section?.side??road?.properties?.side;
+    return coordinates&&(side==="left"||side==="right")?[{id,side,coordinates}]:[];
+   });
+   const hit=nearestStreetHit(candidates,event.point,instance.getZoom(),point=>instance.project(point));
+   if(!hit)return null;
+   const [longitude,latitude]=hit.coordinate;
+   const section=sectionRef.current.find(item=>item.id===hit.id);
+   if(section)return {key:`section:${section.id}`,sectionId:section.parentId??section.id,streetName:section.label,signedRules:section.signedRules,ruleLabel:section.ruleLabel??PARKING_LABELS[section.category],unknown:section.category==="unknown",longitude,latitude};
+   const road=contextRef.current.get(hit.id);
+   if(!road)return null;
+   const properties=road.properties;
+   const points=road.geometry.coordinates;
+   const sameBoundary=properties?.startDescription===properties?.endDescription;
+   const boundary=(description:unknown,point:number[])=>sameBoundary?`${description} (${point[1].toFixed(6)}, ${point[0].toFixed(6)})`:String(description);
+   return {key:`road:${hit.id}`,sectionId:hit.id,streetName:typeof properties?.name==="string"?`${properties.name}${properties.side?` · ${properties.side} side`:""}`:"Unnamed road",ruleLabel:"Unknown",unknown:true,longitude,latitude,boundaryLabel:properties?.startDescription&&properties?.endDescription?`${boundary(properties.startDescription,points[0])} → ${boundary(properties.endDescription,points[points.length-1])}`:undefined};
   }
   function showPopup(info:StreetPopupInfo,pin:boolean){
    cancelClose();
